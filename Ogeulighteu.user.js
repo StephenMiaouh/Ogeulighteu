@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name            OGLight
+// @name            Ogeulighteu
 // @namespace       https://openuserjs.org/users/nullNaN
-// @version         5.5.0
+// @version         1.0.0
 // @description     OGLight script for OGame
 // @author          Oz
 // @license         MIT
@@ -16,12 +16,10 @@
 // @grant			GM_saveTab
 // @grant			GM_notification
 // @run-at          document-start
-// @downloadURL https://update.greasyfork.org/scripts/514909/OGLight.user.js
-// @updateURL https://update.greasyfork.org/scripts/514909/OGLight.meta.js
 // ==/UserScript==
 'use strict';
 
-let oglVersion = "5.5.0";
+let oglVersion = "1.0.0";
 let betaVersion = "-b11";
 
 // redirect user if needed
@@ -938,6 +936,25 @@ class OGLight {
             else if(settings.url.indexOf('component=messagedetails') >= 0 && settings.url.indexOf('messageId') >= 0) {
                 self._message?.checkDialog?.();
             }
+            else if(settings.url.indexOf('component=orion') >= 0 && settings.url.indexOf('action=fetchCollectRewardsOverlay') >= 0) {
+                // rewards displayed in the overlay, kept until the player confirms
+                const rewards = self._stats?.parseOrionOverlay?.(xhr.responseText);
+                if(self.db.options.debugMode) console.log('[OGL] Orion overlay rewards', rewards);
+            }
+            else if(settings.url.indexOf('component=orion') >= 0 && settings.url.indexOf('action=collectRewards') >= 0) {
+                const response = xhr.responseJSON;
+                if(self.db.options.debugMode) console.log('[OGL] Orion collectRewards response', response, settings);
+
+                const failed = response && (response.success === false || response.status === 'failure' || response.errors?.length > 0);
+
+                if(!failed) {
+                    const params = new URLSearchParams(typeof settings.data === 'string' ? settings.data : '');
+                    const pending = Object.keys(self._stats?.pendingOrion || {});
+                    const spaceObjectId = params.get('spaceObjectId') || response?.spaceObjectId || (pending.length == 1 ? pending[0] : pending[pending.length - 1]);
+
+                    self._stats?.addOrionGain?.(spaceObjectId);
+                }
+            }
             else if(settings.url.indexOf('action=sendDiscoveryFleet') >= 0 || settings.url.indexOf('action=sendSystemDiscoveryFleet') >= 0) {
                 const result = xhr?.responseJSON?.response;
 
@@ -1561,7 +1578,7 @@ class DomManager extends Manager {
 
         const oglBlock = Util.addDom('li', { parent: fragment });
         Util.addDom('span', { parent: oglBlock, class: 'menu_icon ogl_leftMenuIcon', child: `<a class="tooltipRight" title="Report a bug" href="https://forum.origin.ogame.gameforge.com/forum/thread/537-oglight/" target="_blank"><i class="material-icons">bug_report</i></a>` });
-        Util.addDom('a', { parent: oglBlock, class: 'menubutton tooltipRight', href: 'https://greasyfork.org/fr/scripts/514909-oglight/    ', target: '_blank', child: `<span class="textlabel">OGLight ${version}</span>` });
+        Util.addDom('a', { parent: oglBlock, class: 'menubutton tooltipRight', href: 'https://greasyfork.org/fr/scripts/514909-oglight/    ', target: '_blank', child: `<span class="textlabel">Ogeulighteu ${version}</span>` });
 
         if(this.ogl.ptreKey) {
             const ptreBlock = Util.addDom('li', { parent: fragment });
@@ -7470,9 +7487,86 @@ class NotificationManager extends Manager {
 class StatsManager extends Manager {
     load() {
         this.ogl.db.stats = this.ogl.db.stats || {};
-        this.types = ['raid', 'expe', 'discovery', 'debris', 'debris16', 'blackhole'];
+        this.types = ['raid', 'expe', 'discovery', 'debris', 'debris16', 'blackhole', 'anomaly'];
         this.displayedRange = { start: this.ogl._time.timeToKey(serverTime.getTime()), end: this.ogl._time.timeToKey(serverTime.getTime()) };
+        this.pendingOrion = this.pendingOrion || {};
 
+        this.showMiniRecap();
+    }
+
+    // Orion anomalies : <technology-icon> attribute -> ship id
+    static get orionShipIds() {
+        return {
+            transportersmall: 202, transporterlarge: 203, fighterlight: 204, fighterheavy: 205, cruiser: 206, battleship: 207,
+            colonyship: 208, recycler: 209, espionageprobe: 210, bomber: 211, destroyer: 213, deathstar: 214, interceptor: 215, reaper: 218, explorer: 219
+        };
+    }
+
+    // read the rewards displayed in the Orion "collect rewards" overlay (html string) and keep them until the collect is confirmed
+    parseOrionOverlay(html) {
+        const doc = new DOMParser().parseFromString(html || '', 'text/html');
+        const root = doc.querySelector('.orionCollectRewards');
+        const spaceObjectId = root?.getAttribute('data-space-object-id');
+        if(!root || !spaceObjectId) return;
+
+        const rewards = { metal: 0, crystal: 0, deut: 0, dm: 0, ships: {} };
+
+        root.querySelectorAll('.collectSummaryRewards .rewardLine:not(.rewardLineEmpty)').forEach(line => {
+            const amountText = line.querySelector('.rewardAmount')?.textContent || '';
+            if(/[–-]/.test(amountText.replace(/^[^\d]*/, ''))) return; // range (ex: random ships), not an exact value
+
+            const amount = parseInt(amountText.replace(/\D/g, '')) || 0;
+            if(amount <= 0) return;
+
+            const resourceIcon = line.querySelector('resource-icon');
+            const techIcon = line.querySelector('technology-icon');
+
+            if(resourceIcon) {
+                const classes = resourceIcon.classList;
+                if(classes.contains('metal')) rewards.metal += amount;
+                else if(classes.contains('crystal')) rewards.crystal += amount;
+                else if(classes.contains('deuterium')) rewards.deut += amount;
+                else if(classes.contains('darkmatter')) rewards.dm += amount;
+            }
+            else if(techIcon) {
+                const attribute = Array.from(techIcon.attributes).map(a => a.name).find(name => StatsManager.orionShipIds[name]);
+                if(attribute) {
+                    const shipId = StatsManager.orionShipIds[attribute];
+                    rewards.ships[shipId] = (rewards.ships[shipId] || 0) + amount;
+                }
+            }
+        });
+
+        this.pendingOrion = this.pendingOrion || {};
+        this.pendingOrion[spaceObjectId] = rewards;
+
+        return rewards;
+    }
+
+    // collect confirmed : add the rewards of the overlay to the stats ('anomaly' type)
+    addOrionGain(spaceObjectId) {
+        const rewards = this.pendingOrion?.[spaceObjectId];
+        if(!rewards) return;
+
+        delete this.pendingOrion[spaceObjectId];
+
+        const gains = { metal: rewards.metal, crystal: rewards.crystal, deut: rewards.deut, dm: rewards.dm, ...rewards.ships };
+        const stats = this.getDayStats(this.ogl._time.timeToKey(serverTime.getTime()));
+        const notificationData = {};
+
+        stats.anomaly = stats.anomaly || {};
+        stats.anomaly.count = (stats.anomaly.count || 0) + 1;
+
+        for(const [gainID, amount] of Object.entries(gains)) {
+            if(amount > 0) {
+                notificationData[gainID] = amount;
+                stats.anomaly.gain = stats.anomaly.gain || {};
+                stats.anomaly.gain[gainID] = (stats.anomaly.gain[gainID] || 0) + amount;
+            }
+        }
+
+        this.ogl.save();
+        this.ogl._notification.addToQueue(false, undefined, notificationData);
         this.showMiniRecap();
     }
 
@@ -7480,7 +7574,7 @@ class StatsManager extends Manager {
         const data = this.filterStatsByDateRange(this.ogl._time.timeToKey(serverTime.getTime()), this.ogl._time.timeToKey(serverTime.getTime()));
         const total = { metal: 0, crystal: 0, deut: 0, dm: 0, artefact: 0, msu: 0 };
 
-        ['expe', 'debris16', 'raid', 'debris', 'discovery'].forEach(key => {
+        ['expe', 'debris16', 'raid', 'debris', 'discovery', 'anomaly'].forEach(key => {
             for(let [gainID, value] of Object.entries(Object.values(data)[0]?.[key]?.gain || {})) {
                 if(!isNaN(gainID)) {
                     const shipData = Datafinder.getTech(Math.abs(gainID));
@@ -7622,7 +7716,7 @@ class StatsManager extends Manager {
 
             let metal = 0, crystal = 0, deut = 0;
 
-            ['expe', 'debris', 'raid', 'debris16'].forEach(key => {
+            ['expe', 'debris', 'raid', 'debris16', 'anomaly'].forEach(key => {
                 for(let [gainID, value] of Object.entries(dataMonth?.[key]?.gain || {})) {
                     if(!isNaN(gainID)) {
                         const cost = Datafinder.getCost(Math.abs(gainID));
@@ -7832,9 +7926,10 @@ class StatsManager extends Manager {
         [202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 213, 214, 215, 218, 219].forEach(shipId => {
             const expe = (data?.expe?.gain?.[shipId] || 0) - (data?.expe?.gain?.[-shipId] || 0);
             const raid = (data?.raid?.gain?.[shipId] || 0) - (data?.raid?.gain?.[-shipId] || 0);
-            const total = expe + raid;
+            const anomaly = (data?.anomaly?.gain?.[shipId] || 0) - (data?.anomaly?.gain?.[-shipId] || 0);
+            const total = expe + raid + anomaly;
 
-            Util.addDom('div', { class: `ogl_icon ogl_${shipId} tooltip`, title: `<div class="ogl_infoStats"><h3 class="ogl_textCenter">${this.loca(shipId)}</h3><hr>Expeditions: <b>${Util.formatNumber(expe)}</b><br>Raids: <b>${Util.formatNumber(raid)}</b></div>`, parent: container, child: Util.formatToUnits(total || '-', false, true) });
+            Util.addDom('div', { class: `ogl_icon ogl_${shipId} tooltip`, title: `<div class="ogl_infoStats"><h3 class="ogl_textCenter">${this.loca(shipId)}</h3><hr>Expeditions: <b>${Util.formatNumber(expe)}</b><br>Raids: <b>${Util.formatNumber(raid)}</b><br>Anomalies: <b>${Util.formatNumber(anomaly)}</b></div>`, parent: container, child: Util.formatToUnits(total || '-', false, true) });
         });
     }
 
@@ -7950,7 +8045,7 @@ class StatsManager extends Manager {
     updateRecap(container, data) {
         container.innerText = '';
 
-        const typeLong = { expe: 'expeditions', raid: 'raids', conso: 'consumption', u: 'average', total: 'total' };
+        const typeLong = { expe: 'expeditions', raid: 'raids', anomaly: 'anomalies', conso: 'consumption', u: 'average', total: 'total' };
         const header = Util.addDom('div', { parent: container });
 
         ['', 'send', 'metal', 'crystal', 'deut', 'msu', 'dm', 'artefact'].forEach(resource => {
@@ -7958,7 +8053,7 @@ class StatsManager extends Manager {
             else Util.addDom('div', { class: `ogl_icon ogl_${resource}`, parent: header });
         });
 
-        ['expe', 'raid', 'conso', 'u', 'total'].forEach(type => {
+        ['expe', 'raid', 'anomaly', 'conso', 'u', 'total'].forEach(type => {
             const line = Util.addDom('div', { parent: container, child: `<div class="ogl_statsRecapHeader">${typeLong[type]}</div>` });
             const missions = Util.addDom('div', { parent: line, class: 'tooltip' });
 
@@ -7970,7 +8065,9 @@ class StatsManager extends Manager {
 
             if(type == 'expe') dataKeys = ['expe', 'debris16'];
             else if(type == 'raid') dataKeys = ['raid', 'debris'];
-            else if(type == 'total' || type == 'u') dataKeys = ['expe', 'debris16', 'raid', 'debris', 'discovery'];
+            else if(type == 'anomaly') dataKeys = ['anomaly'];
+            else if(type == 'total') dataKeys = ['expe', 'debris16', 'raid', 'debris', 'discovery', 'anomaly'];
+            else if(type == 'u') dataKeys = ['expe', 'debris16', 'raid', 'debris', 'discovery'];
 
             dataKeys.forEach(key => {
                 if(key == 'discovery' && type == 'u') Util.addDom('div', { parent: missionsDetail, child: '<hr>' });
@@ -8001,7 +8098,7 @@ class StatsManager extends Manager {
                 }
             });
 
-            if(type == 'expe' || type == 'raid') {
+            if(type == 'expe' || type == 'raid' || type == 'anomaly') {
                 Util.addDom('div', { parent: line, class: 'ogl_metal', child: Util.formatToUnits(metal, false, true) });
                 Util.addDom('div', { parent: line, class: 'ogl_crystal', child: Util.formatToUnits(crystal, false, true) });
                 Util.addDom('div', { parent: line, class: 'ogl_deut', child: Util.formatToUnits(deut, false, true) });
