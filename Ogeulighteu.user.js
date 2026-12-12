@@ -943,7 +943,7 @@ class OGLight {
             }
             else if(settings.url.indexOf('component=orion') >= 0 && settings.url.indexOf('action=collectRewards') >= 0) {
                 const response = xhr.responseJSON;
-                if(self.db.options.debugMode) console.log('[OGL] Orion collectRewards response', response, settings);
+                if(self.db.options.debugMode) console.log('[OGL] Orion collectRewards response', response);
 
                 const failed = response && (response.success === false || response.status === 'failure' || response.errors?.length > 0);
 
