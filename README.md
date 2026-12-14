@@ -2,7 +2,7 @@
 
 Version modifiée du userscript [OGLight](https://greasyfork.org/fr/scripts/514909-oglight) pour OGame.
 
-**Nouveauté :** les ressources et les vaisseaux gagnés grâce aux anomalies d'Orion sont comptés dans le tableau des gains. Une ligne *Anomalies* est ajoutée après *Raids*. Elle est incluse dans le **Total** (et le mini-récap) mais pas dans la **Moyenne**. Les gains sont ajoutés quand vous cliquez sur **Accepter** dans la fenêtre « Récupérer les récompenses ».
+**Nouveauté :** les ressources et les vaisseaux gagnés grâce aux anomalies d'Orion sont comptés dans le tableau des gains. Une ligne *anomaly waves* est ajoutée après *raids* : elle compte les vagues d'anomalies récupérées (un clic sur **Accepter** = une vague), pas les anomalies elles-mêmes. Elle est incluse dans le **Total** (et le mini-récap) mais pas dans la **Moyenne**. Les gains sont ajoutés quand vous cliquez sur **Accepter** dans la fenêtre « Récupérer les récompenses ».
 
 ## Fichiers
 

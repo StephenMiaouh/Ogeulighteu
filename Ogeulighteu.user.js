@@ -8045,7 +8045,7 @@ class StatsManager extends Manager {
     updateRecap(container, data) {
         container.innerText = '';
 
-        const typeLong = { expe: 'expeditions', raid: 'raids', anomaly: 'anomalies', conso: 'consumption', u: 'average', total: 'total' };
+        const typeLong = { expe: 'expeditions', raid: 'raids', anomaly: 'anomaly waves', conso: 'consumption', u: 'average', total: 'total' };
         const header = Util.addDom('div', { parent: container });
 
         ['', 'send', 'metal', 'crystal', 'deut', 'msu', 'dm', 'artefact'].forEach(resource => {
@@ -8073,7 +8073,7 @@ class StatsManager extends Manager {
                 if(key == 'discovery' && type == 'u') Util.addDom('div', { parent: missionsDetail, child: '<hr>' });
                 else missionsCount += (data?.[key]?.count || 0);
 
-                Util.addDom('div', { parent: missionsDetail, child: `${key}: <b>${Util.formatNumber(data?.[key]?.count || 0)}</b>` });
+                Util.addDom('div', { parent: missionsDetail, child: `${key == 'anomaly' ? 'anomaly waves' : key}: <b>${Util.formatNumber(data?.[key]?.count || 0)}</b>` });
 
                 for(let [gainID, value] of Object.entries(data?.[key]?.gain || {})) {
                     if(!isNaN(gainID)) {
